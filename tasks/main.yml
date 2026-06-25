@@ -1,9 +1,24 @@
 ---
 - name: Add slurm-drmaa PPA (Ubuntu)
-  apt_repository:
-    repo: ppa:natefoo/slurm-drmaa
-    state: present
   when: ansible_distribution == "Ubuntu" and ansible_distribution_version is version('18.04', '>=')
+  block:
+    - name: Ensure apt keyrings directory exists
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Fetch the natefoo/slurm-drmaa PPA signing key over HTTPS
+      ansible.builtin.get_url:
+        url: "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x8DE68488997C5C6BA19021136F2CC56412788738"
+        dest: /etc/apt/keyrings/natefoo-slurm-drmaa.asc
+        mode: "0644"
+
+    - name: Ensure the natefoo/slurm-drmaa apt source is available
+      ansible.builtin.apt_repository:
+        repo: "deb [signed-by=/etc/apt/keyrings/natefoo-slurm-drmaa.asc] https://ppa.launchpadcontent.net/natefoo/slurm-drmaa/ubuntu {{ ansible_distribution_release }} main"
+        state: present
+        filename: natefoo-slurm-drmaa
 
 - name: Add repository (RedHat)
   yum_repository:
