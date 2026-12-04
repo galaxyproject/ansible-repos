@@ -1,28 +1,67 @@
 ---
-- name: Add slurm-drmaa PPA (Ubuntu)
-  apt_repository:
-    repo: ppa:natefoo/slurm-drmaa
-    state: present
-  when: ansible_distribution == "Ubuntu" and ansible_distribution_version is version('18.04', '>=')
+- name: Configure apt repositories (Ubuntu/Debian)
+  when: >-
+    (ansible_facts['distribution'] == "Ubuntu" and ansible_facts['distribution_version'] is version('18.04', '>='))
+    or (ansible_facts['distribution'] == "Debian" and ansible_facts['distribution_version'] is version('10', '>='))
+  vars:
+    __repos_apt_repository: "{{ __repos_apt_repositories[ansible_facts['distribution']] }}"
+  block:
+    - name: Install python3-debian (required by deb822_repository)
+      ansible.builtin.apt:
+        name: python3-debian
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Remove legacy one-line sources files written by apt_repository
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apt/sources.list.d/ppa_natefoo_slurm_drmaa_{{ ansible_facts['distribution_release'] }}.list
+        - /etc/apt/sources.list.d/galaxy-depot.list
+
+    - name: Download the slurm-drmaa repository signing key from the keyserver
+      ansible.builtin.uri:
+        url: https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x{{ __repos_apt_repository.key_fingerprint }}
+        return_content: true
+      register: __repos_key_download
+
+    - name: Ensure that /etc/apt/keyrings exists
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    # The keyserver returns the armour headers in a random order, so drop them
+    # to only change the installed key when the key itself changes.
+    - name: Install the slurm-drmaa repository signing key
+      ansible.builtin.copy:
+        content: "{{ __repos_key_download.content | regex_replace('(?m)^(Comment|Version): .*\\n', '') }}"
+        dest: /etc/apt/keyrings/{{ __repos_apt_repository.name }}.asc
+        owner: root
+        group: root
+        mode: "0644"
+      register: __repos_key
+
+    - name: Add the slurm-drmaa repository (Ubuntu PPA or Galaxy depot for Debian)
+      ansible.builtin.deb822_repository:
+        name: "{{ __repos_apt_repository.name }}"
+        types: [deb]
+        uris: "{{ __repos_apt_repository.uris }}"
+        suites: "{{ ansible_facts['distribution_release'] }}"
+        components: [main]
+        signed_by: "{{ __repos_key.dest }}"
+      register: __repos_repository
+
+    - name: Update apt cache  # noqa: no-handler
+      ansible.builtin.apt:
+        update_cache: true
+      when: __repos_key is changed or __repos_repository is changed
 
 - name: Add repository (RedHat)
-  yum_repository:
+  ansible.builtin.yum_repository:
     name: galaxy
     description: Galaxy Packages for Enterprise Linux $releasever - $basearch
     baseurl: https://depot.galaxyproject.org/yum/el/$releasever/$basearch/
-    gpgcheck: no
-  when: ansible_os_family == "RedHat"
-
-- name: Add slurm-drmaa (Debian)
-  block:
-    - name: Ensure that source GPG key is known
-      ansible.builtin.apt_key:
-        keyserver: hkp://keyserver.ubuntu.com
-        id: 18381AC8832160AF
-    - name: Ensure that galaxyproject depot sources are available
-      apt_repository:
-        repo: "deb https://depot.galaxyproject.org/apt/ {{ ansible_distribution_release }} main"
-        state: present
-        filename: galaxy-depot
-  when: ansible_distribution == "Debian" and ansible_distribution_version is version('10', '>=')
-  
+    gpgcheck: false
+  when: ansible_facts['os_family'] == "RedHat"

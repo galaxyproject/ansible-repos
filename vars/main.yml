@@ -1,0 +1,12 @@
+---
+# apt repository providing slurm-drmaa, per distribution. The signing key is
+# downloaded from keyserver.ubuntu.com by its full fingerprint.
+__repos_apt_repositories:
+  Ubuntu:
+    name: natefoo-slurm-drmaa
+    uris: https://ppa.launchpadcontent.net/natefoo/slurm-drmaa/ubuntu/
+    key_fingerprint: 8DE68488997C5C6BA19021136F2CC56412788738
+  Debian:
+    name: galaxy-depot
+    uris: https://depot.galaxyproject.org/apt/
+    key_fingerprint: 4AAF9274AC747FFB16276F9952626447751B835F
